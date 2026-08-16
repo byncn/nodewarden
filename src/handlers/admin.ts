@@ -96,9 +96,12 @@ export async function handleAdminListUsers(
   }
 
   const storage = new StorageService(env.DB);
-  const users = await storage.getAllUsers();
-  const data = await Promise.all(users.map(async user => {
-    const hasTwoFactorPasskey = await storage.countAccountPasskeyCredentialsByUserId(user.id, 'twoFactor') > 0;
+  const [users, twoFactorPasskeyCounts] = await Promise.all([
+    storage.getAdminUserSummaries(),
+    storage.countTwoFactorPasskeyCredentialsByUser(),
+  ]);
+  const data = users.map(user => {
+    const hasTwoFactorPasskey = (twoFactorPasskeyCounts.get(user.id) || 0) > 0;
     return {
       id: user.id,
       email: user.email,
@@ -110,7 +113,7 @@ export async function handleAdminListUsers(
       revisionDate: user.updatedAt,
       object: 'user',
     };
-  }));
+  });
   return jsonResponse({
     data,
     object: 'list',

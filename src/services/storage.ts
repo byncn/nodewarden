@@ -9,9 +9,11 @@ import {
   setRegistered as saveRegisteredFlag,
 } from './storage-config-repo';
 import {
+  type AdminUserSummary,
   createFirstUser as createFirstStoredUser,
   createUser as createStoredUser,
   deleteUserById as deleteStoredUserById,
+  getAdminUserSummaries as listStoredAdminUserSummaries,
   getAllUsers as listStoredUsers,
   getUser as findStoredUserByEmail,
   getUserById as findStoredUserById,
@@ -148,6 +150,7 @@ import {
 import {
   consumeAccountPasskeyChallenge as consumeStoredAccountPasskeyChallenge,
   countAccountPasskeyCredentialsByUserId as countStoredAccountPasskeyCredentialsByUserId,
+  countTwoFactorPasskeyCredentialsByUser as countStoredTwoFactorPasskeyCredentialsByUser,
   deleteAccountPasskeyCredential as deleteStoredAccountPasskeyCredential,
   getAccountPasskeyCredentialByCredentialId as findStoredAccountPasskeyCredentialByCredentialId,
   getAccountPasskeyCredentialById as findStoredAccountPasskeyCredentialById,
@@ -303,6 +306,14 @@ export class StorageService {
 
   async getAllUsers(): Promise<User[]> {
     return listStoredUsers(this.db);
+  }
+
+  async getAdminUserSummaries(): Promise<AdminUserSummary[]> {
+    return listStoredAdminUserSummaries(this.db);
+  }
+
+  async countTwoFactorPasskeyCredentialsByUser(): Promise<Map<string, number>> {
+    return countStoredTwoFactorPasskeyCredentialsByUser(this.db);
   }
 
   async saveUser(user: User): Promise<void> {

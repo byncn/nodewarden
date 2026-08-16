@@ -241,6 +241,18 @@ export async function countAccountPasskeyCredentialsByUserId(
   return Number(row?.count || 0);
 }
 
+export async function countTwoFactorPasskeyCredentialsByUser(db: D1Database): Promise<Map<string, number>> {
+  await ensureAccountPasskeySchema(db);
+  const res = await db
+    .prepare("SELECT user_id AS userId, COUNT(*) AS count FROM webauthn_credentials WHERE purpose = 'twoFactor' GROUP BY user_id")
+    .all<{ userId: string; count: number }>();
+  const counts = new Map<string, number>();
+  for (const row of res.results || []) {
+    counts.set(row.userId, Number(row.count) || 0);
+  }
+  return counts;
+}
+
 export async function updateAccountPasskeyCounter(
   db: D1Database,
   userId: string,
