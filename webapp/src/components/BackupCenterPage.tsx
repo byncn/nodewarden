@@ -556,7 +556,8 @@ export default function BackupCenterPage(props: BackupCenterPageProps) {
         destinationIdToDelete,
         current,
         remoteBrowserPathByDestination,
-        remoteBrowserPageByKey
+        remoteBrowserPageByKey,
+        remoteBrowserRefreshedAt
       ).cache);
       setRemoteBrowserPathByDestination((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== destinationIdToDelete)));
       setRemoteBrowserPageByKey((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${destinationIdToDelete}:`))));

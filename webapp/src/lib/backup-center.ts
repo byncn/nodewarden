@@ -185,13 +185,15 @@ export function invalidateRemoteBrowserCacheForDestination(
   destinationId: string,
   cache: Record<string, RemoteBackupBrowserResponse>,
   pathByDestination: Record<string, string>,
-  pageByKey: Record<string, number>
+  pageByKey: Record<string, number>,
+  refreshedAt: Record<string, number>
 ): PersistedRemoteBrowserState {
   return {
     cache: Object.fromEntries(Object.entries(cache).filter(([key]) => !key.startsWith(`${destinationId}:`))),
     pathByDestination: Object.fromEntries(Object.entries(pathByDestination).filter(([key]) => key !== destinationId)),
     pageByKey: Object.fromEntries(Object.entries(pageByKey).filter(([key]) => !key.startsWith(`${destinationId}:`))),
     selectedDestinationId: destinationId,
+    refreshedAt: Object.fromEntries(Object.entries(refreshedAt).filter(([key]) => !key.startsWith(`${destinationId}:`))),
   };
 }
 
