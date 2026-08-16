@@ -1,11 +1,21 @@
 import type { AdminInvite, AdminUser, AuditLogCategory, AuditLogEntry, AuditLogLevel, AuditLogListResult, AuditLogSettings, ListResponse } from '../types';
 import { parseJson, type AuthedFetch } from './shared';
 
+const ADMIN_USERS_MAX_COUNT = 20 * 500;
+
 export async function listAdminUsers(authedFetch: AuthedFetch): Promise<AdminUser[]> {
-  const resp = await authedFetch('/api/admin/users');
-  if (!resp.ok) throw new Error('Failed to load users');
-  const body = await parseJson<ListResponse<AdminUser>>(resp);
-  return body?.data || [];
+  const users: AdminUser[] = [];
+  let continuationToken: string | null = null;
+  do {
+    const params = new URLSearchParams({ pageSize: '500' });
+    if (continuationToken) params.set('continuationToken', continuationToken);
+    const resp = await authedFetch(`/api/admin/users?${params.toString()}`);
+    if (!resp.ok) throw new Error('Failed to load users');
+    const body = await parseJson<ListResponse<AdminUser>>(resp);
+    users.push(...(body?.data || []));
+    continuationToken = body?.continuationToken ?? null;
+  } while (continuationToken && users.length < ADMIN_USERS_MAX_COUNT);
+  return users;
 }
 
 export async function listAdminInvites(authedFetch: AuthedFetch): Promise<AdminInvite[]> {

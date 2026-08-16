@@ -2,6 +2,7 @@ import { Env, User, Invite } from '../types';
 import { AuthService } from '../services/auth';
 import { StorageService } from '../services/storage';
 import { jsonResponse, errorResponse } from '../utils/response';
+import { encodeContinuationToken, parsePagination } from '../utils/pagination';
 import { deleteBlobObject, getAttachmentObjectKey, getSendFileObjectKey } from '../services/blob-store';
 import { auditRequestMetadata, getAuditLogSettings, normalizeAuditLogSettings, saveAuditLogSettings, writeAuditEvent } from '../services/audit-events';
 
@@ -85,21 +86,31 @@ function toInviteResponse(request: Request, invite: Invite): Record<string, unkn
 }
 
 // GET /api/admin/users
+const ADMIN_USERS_PAGE_SIZE = 500;
+
 export async function handleAdminListUsers(
   request: Request,
   env: Env,
   actorUser: User
 ): Promise<Response> {
-  void request;
   if (!isAdmin(actorUser)) {
     return errorResponse('Forbidden', 403);
   }
 
+  // Unpaginated callers get the first page with an honest continuationToken
+  // instead of a silently truncated list claiming completeness.
+  const url = new URL(request.url);
+  const pagination = parsePagination(url);
+  const limit = pagination ? pagination.limit : ADMIN_USERS_PAGE_SIZE;
+  const offset = pagination ? pagination.offset : 0;
+
   const storage = new StorageService(env.DB);
-  const [users, twoFactorPasskeyCounts] = await Promise.all([
-    storage.getAdminUserSummaries(),
+  const [pageRows, twoFactorPasskeyCounts] = await Promise.all([
+    storage.getAdminUserSummaries(limit + 1, offset),
     storage.countTwoFactorPasskeyCredentialsByUser(),
   ]);
+  const hasNext = pageRows.length > limit;
+  const users = hasNext ? pageRows.slice(0, limit) : pageRows;
   const data = users.map(user => {
     const hasTwoFactorPasskey = (twoFactorPasskeyCounts.get(user.id) || 0) > 0;
     return {
@@ -117,7 +128,7 @@ export async function handleAdminListUsers(
   return jsonResponse({
     data,
     object: 'list',
-    continuationToken: null,
+    continuationToken: hasNext ? encodeContinuationToken(offset + users.length) : null,
   });
 }
 

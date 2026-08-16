@@ -308,8 +308,8 @@ export class StorageService {
     return listStoredUsers(this.db);
   }
 
-  async getAdminUserSummaries(): Promise<AdminUserSummary[]> {
-    return listStoredAdminUserSummaries(this.db);
+  async getAdminUserSummaries(limit: number, offset: number): Promise<AdminUserSummary[]> {
+    return listStoredAdminUserSummaries(this.db, limit, offset);
   }
 
   async countTwoFactorPasskeyCredentialsByUser(): Promise<Map<string, number>> {

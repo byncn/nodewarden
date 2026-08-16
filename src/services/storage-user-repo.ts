@@ -86,12 +86,13 @@ export interface AdminUserSummary {
 
 // Column-reduced listing for the admin users table; deliberately excludes
 // master_password_hash, keys and api_key that the admin list never reads.
-export async function getAdminUserSummaries(db: D1Database): Promise<AdminUserSummary[]> {
+export async function getAdminUserSummaries(db: D1Database, limit: number, offset: number): Promise<AdminUserSummary[]> {
   const res = await db
     .prepare(
       'SELECT id, email, name, role, status, totp_secret, yubikey_key1, yubikey_key2, yubikey_key3, yubikey_key4, yubikey_key5, created_at, updated_at ' +
-      'FROM users ORDER BY created_at ASC LIMIT 500'
+      'FROM users ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?'
     )
+    .bind(limit, offset)
     .all<any>();
   return (res.results || []).map((row) => ({
     id: row.id,
