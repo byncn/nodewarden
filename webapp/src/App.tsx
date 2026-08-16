@@ -72,6 +72,12 @@ import { clearPasswordSecurityCache } from '@/lib/password-security-cache';
 import { decryptSends, decryptVaultCore } from '@/lib/vault-decrypt';
 import { decryptSendsInWorker, decryptVaultCoreInWorker } from '@/lib/vault-worker';
 import {
+  buildCipherDecryptIndex,
+  diffEncryptedCiphersAgainstIndex,
+  mergeDecryptedCiphers,
+  type CipherDecryptIndex,
+} from '@/lib/cipher-decrypt-diff';
+import {
   DEMO_CIPHERS,
   DEMO_ADMIN_INVITES,
   DEMO_ADMIN_USERS,
@@ -1322,9 +1328,16 @@ export default function App() {
     uriChecksumRepairAttemptRef.current = '';
   }, [session?.accessToken]);
 
+  const cipherDecryptIndexRef = useRef<CipherDecryptIndex>(new Map());
+  const cipherDecryptKeyRef = useRef('');
+  const folderDecryptSnapshotRef = useRef<VaultFolder[] | null>(null);
+
   useEffect(() => {
     if (IS_DEMO_MODE) return;
     if (!session?.symEncKey || !session?.symMacKey) {
+      cipherDecryptIndexRef.current = new Map();
+      cipherDecryptKeyRef.current = '';
+      folderDecryptSnapshotRef.current = null;
       setDecryptedFolders([]);
       setDecryptedCiphers([]);
       setDecryptedSends([]);
@@ -1335,10 +1348,50 @@ export default function App() {
     }
     if (!encryptedFolders || !encryptedCiphers) return;
 
+    const decryptKeySignature = `${session.symEncKey}|${session.symMacKey}|${vaultCacheKey}`;
+    const keysChanged = cipherDecryptKeyRef.current !== decryptKeySignature;
+    const { changed, removedIds } = diffEncryptedCiphersAgainstIndex(encryptedCiphers, cipherDecryptIndexRef.current);
+    const foldersNeedDecrypt = folderDecryptSnapshotRef.current !== encryptedFolders;
+    // Nothing moved under the current keys: skip state updates and re-decryption entirely.
+    if (!keysChanged && changed.length === 0 && removedIds.length === 0 && !foldersNeedDecrypt) return;
+
+    // Single-item patches (push notifications, local edits) re-decrypt only what changed;
+    // a full pass stays cheaper once most of the vault moved (folder cascades, full syncs).
+    const differential = !keysChanged && !foldersNeedDecrypt && changed.length <= Math.ceil(encryptedCiphers.length / 2);
+
     let active = true;
     (async () => {
       try {
         setVaultDecryptError('');
+        if (differential) {
+          let fresh = new Map<string, Cipher>();
+          if (changed.length > 0) {
+            const partial = await decryptVaultCoreInWorker({
+              folders: [],
+              ciphers: changed,
+              symEncKeyB64: session.symEncKey!,
+              symMacKeyB64: session.symMacKey!,
+            }).catch(() => decryptVaultCore({
+              folders: [],
+              ciphers: changed,
+              symEncKeyB64: session.symEncKey!,
+              symMacKeyB64: session.symMacKey!,
+            }));
+            if (!active) return;
+            fresh = new Map(partial.ciphers.map((cipher) => [cipher.id, cipher]));
+          }
+          const merged = mergeDecryptedCiphers(encryptedCiphers, cipherDecryptIndexRef.current, fresh);
+          if (merged) {
+            cipherDecryptIndexRef.current = buildCipherDecryptIndex(encryptedCiphers, merged);
+            setDecryptedCiphers(merged);
+            setVaultInitialDecryptDone(true);
+            // Compatibility repair (key mismatches / URI checksums) runs on full decrypts
+            // only; incrementally updated items are picked up by the next full pass.
+            return;
+          }
+          // Gap in the merge index — fall through to a full decrypt.
+        }
+
         let result;
         try {
           result = await decryptVaultCoreInWorker({
@@ -1360,6 +1413,9 @@ export default function App() {
         setDecryptedFolders(result.folders);
         setDecryptedCiphers(result.ciphers);
         setVaultInitialDecryptDone(true);
+        cipherDecryptIndexRef.current = buildCipherDecryptIndex(encryptedCiphers, result.ciphers);
+        cipherDecryptKeyRef.current = decryptKeySignature;
+        folderDecryptSnapshotRef.current = encryptedFolders;
         if (!session.accessToken) return;
         const repairKey = `${session.accessToken}:${encryptedCiphers.map((cipher) => `${cipher.id}:${cipher.revisionDate || ''}`).join(',')}`;
         if (uriChecksumRepairAttemptRef.current !== repairKey) {
@@ -1587,15 +1643,8 @@ export default function App() {
     if (!id || !session?.symEncKey || !session?.symMacKey) return;
     try {
       const encrypted = await getCipherById(authedFetch, id);
+      // Decryption of the patched entry is handled differentially by the vault decrypt effect.
       upsertEncryptedCipher(encrypted, revisionStamp);
-      const result = await decryptVaultCore({
-        folders: [],
-        ciphers: [encrypted],
-        symEncKeyB64: session.symEncKey,
-        symMacKeyB64: session.symMacKey,
-      });
-      const decrypted = result.ciphers[0];
-      if (decrypted) setDecryptedCiphers((current) => upsertById(current, decrypted));
     } catch (error) {
       if ((error as { status?: number }).status === 404) {
         deleteCipherLocally(id);
