@@ -49,9 +49,15 @@ export function startPasswordSecurityScan(fingerprint: string, ciphers: Cipher[]
   notify();
 
   void (async () => {
+    // Progress fires once per completed hash group; throttling keeps large vaults from
+    // re-rendering the scan page (and re-diffing state) hundreds of times per second.
+    let lastProgressNotifyAt = 0;
     try {
       const report = await inspectVaultPasswordSecurity(ciphers, (checked, total) => {
         if (controller.signal.aborted || state?.controller !== controller) return;
+        const now = Date.now();
+        if (now - lastProgressNotifyAt < 50) return;
+        lastProgressNotifyAt = now;
         state = { ...state, progress: { checked, total } };
         notify();
       }, fetch, controller.signal);

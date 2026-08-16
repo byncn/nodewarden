@@ -27,7 +27,7 @@ function formatCheckedAt(value: number): string {
 }
 
 export default function PasswordSecurityPage(props: PasswordSecurityPageProps) {
-  const fingerprint = vaultFingerprint(props.ciphers);
+  const fingerprint = useMemo(() => vaultFingerprint(props.ciphers), [props.ciphers]);
   const [securityState, setSecurityState] = useState(() => getPasswordSecurityState(fingerprint));
   const [filter, setFilter] = useState<PasswordSecurityFilter>('all');
   const [revealedPasswordIds, setRevealedPasswordIds] = useState<Set<string>>(() => new Set());
