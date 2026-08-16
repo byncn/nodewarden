@@ -234,6 +234,18 @@ function pwaServiceWorkerPlugin(isDemo: boolean): Plugin {
         buildUrls.add(`/${fileName}`);
       }
 
+      // Guard against chunk-naming drift: if the shell chunks ever fall out of the
+      // precache list (bundler config renames them), offline installs break silently.
+      const shellUrls = Array.from(buildUrls);
+      const hasEntryChunk = shellUrls.some((url) => /^\/assets\/index-[^/]+\.js$/.test(url));
+      const hasStyleChunk = shellUrls.some((url) => /^\/assets\/[^/]+\.css$/.test(url));
+      if (!hasEntryChunk || !hasStyleChunk) {
+        this.error(
+          `PWA precache is missing app-shell assets (entry chunk: ${hasEntryChunk}, stylesheet: ${hasStyleChunk}). ` +
+          'Update the shell chunk filter in pwaServiceWorkerPlugin.'
+        );
+      }
+
       const sortedUrls = Array.from(buildUrls).sort();
       const version = buildCacheVersion(isDemo, Array.from(buildUrls).sort());
       this.emitFile({
