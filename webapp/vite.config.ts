@@ -222,6 +222,15 @@ function pwaServiceWorkerPlugin(isDemo: boolean): Plugin {
         if (output.type !== 'chunk' && output.type !== 'asset') continue;
         if (fileName === 'sw.js' || fileName === 'robots.txt') continue;
         if (fileName.endsWith('.map')) continue;
+        // Precache the app shell only (entry chunk, shared chunk, vault worker).
+        // Lazy page and locale chunks are runtime-cached on first use — the app
+        // preloads the common pages right after login, and the cacheFirst
+        // runtime cache keeps them available offline afterwards.
+        if (
+          fileName.startsWith('assets/') &&
+          fileName.endsWith('.js') &&
+          !/^(?:index-|shared-|vault-decrypt\.worker-)/.test(fileName.slice('assets/'.length))
+        ) continue;
         buildUrls.add(`/${fileName}`);
       }
 
