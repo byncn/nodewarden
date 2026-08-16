@@ -575,6 +575,21 @@ export interface TotpCodeResult {
   period: number;
 }
 
+// TOTP secrets form a small bounded set (one per vault login with a verifier), so a
+// Map keyed by the raw secret string is safe and keeps importKey off the 1Hz path.
+const totpHmacKeyCache = new Map<string, Promise<CryptoKey>>();
+
+function getTotpHmacKey(rawSecret: string, keyBytes: Uint8Array, algorithm: string): Promise<CryptoKey> {
+  const cached = totpHmacKeyCache.get(rawSecret);
+  if (cached) return cached;
+  const pending = requireWebCrypto().subtle.importKey('raw', toBufferSource(keyBytes), { name: 'HMAC', hash: algorithm }, false, ['sign']).catch((error: unknown) => {
+    totpHmacKeyCache.delete(rawSecret);
+    throw error;
+  });
+  totpHmacKeyCache.set(rawSecret, pending);
+  return pending;
+}
+
 export async function calcTotpNow(rawSecret: string, nowMs: number = Date.now()): Promise<TotpCodeResult | null> {
   const { secret, steam, algorithm, digits, period } = parseTotpConfig(rawSecret);
   if (!secret) return null;
@@ -590,9 +605,8 @@ export async function calcTotpNow(rawSecret: string, nowMs: number = Date.now())
     message[i] = c & 0xff;
     c = Math.floor(c / 256);
   }
-  const subtle = requireWebCrypto().subtle;
-  const key = await subtle.importKey('raw', toBufferSource(keyBytes), { name: 'HMAC', hash: algorithm }, false, ['sign']);
-  const hs = new Uint8Array(await subtle.sign('HMAC', key, toBufferSource(message)));
+  const key = await getTotpHmacKey(rawSecret, keyBytes, algorithm);
+  const hs = new Uint8Array(await requireWebCrypto().subtle.sign('HMAC', key, toBufferSource(message)));
   const offset = hs[hs.length - 1] & 0x0f;
   const bin = ((hs[offset] & 0x7f) << 24) | ((hs[offset + 1] & 0xff) << 16) | ((hs[offset + 2] & 0xff) << 8) | (hs[offset + 3] & 0xff);
   let code = (bin % (10 ** digits)).toString().padStart(digits, '0');

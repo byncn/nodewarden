@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Clipboard, Globe } from 'lucide-preact';
 import { copyTextToClipboard as copyTextWithFeedback } from '@/lib/clipboard';
-import { calcTotpNow, type TotpCodeResult } from '@/lib/crypto';
+import { calcTotpNow } from '@/lib/crypto';
 import { t } from '@/lib/i18n';
 import type { Cipher } from '@/lib/types';
 import LoadingState from '@/components/LoadingState';
@@ -18,21 +19,82 @@ const TOTP_RING_RADIUS = 14;
 const TOTP_RING_CIRCUMFERENCE = 2 * Math.PI * TOTP_RING_RADIUS;
 const TOTP_REFRESH_BATCH_SIZE = 16;
 
+interface LiveTotpCode {
+  code: string;
+  period: number;
+}
+
+// One shared 1Hz ticker drives every countdown ring. Each ring re-renders only
+// itself, so neither the page nor the (memoized) rows re-render every second.
+const tickListeners = new Set<() => void>();
+let tickTimer = 0;
+
+function subscribeTotpTick(listener: () => void): () => void {
+  if (!tickListeners.size) {
+    tickTimer = window.setInterval(() => tickListeners.forEach((notify) => notify()), 1000);
+  }
+  tickListeners.add(listener);
+  return () => {
+    tickListeners.delete(listener);
+    if (!tickListeners.size) window.clearInterval(tickTimer);
+  };
+}
+
+// RFC 6238 counters are epoch-aligned, so the countdown for a period is pure
+// clock arithmetic and always in sync with the displayed code.
+function remainSeconds(period: number): number {
+  const epoch = Math.floor(Date.now() / 1000);
+  return Math.max(0, period - (epoch % period));
+}
+
+function TotpCountdown(props: { period: number }) {
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeTotpTick(() => setTick((value) => value + 1)), []);
+  const period = Math.max(1, props.period || 30);
+  const remain = remainSeconds(period);
+  const progress = Math.max(0, Math.min(period, remain)) / period;
+
+  return (
+    <div
+      className="totp-timer"
+      title={t('txt_refresh_in_seconds_s', { seconds: remain })}
+      aria-label={t('txt_refresh_in_seconds_s', { seconds: remain })}
+    >
+      <svg viewBox="0 0 36 36" className="totp-ring" role="presentation" aria-hidden="true">
+        <circle className="totp-ring-track" cx="18" cy="18" r={TOTP_RING_RADIUS} />
+        <circle
+          className="totp-ring-progress"
+          cx="18"
+          cy="18"
+          r={TOTP_RING_RADIUS}
+          style={{
+            strokeDasharray: `${TOTP_RING_CIRCUMFERENCE} ${TOTP_RING_CIRCUMFERENCE}`,
+            strokeDashoffset: String(
+              TOTP_RING_CIRCUMFERENCE -
+              TOTP_RING_CIRCUMFERENCE * progress
+            ),
+          }}
+        />
+      </svg>
+      <span className="totp-timer-value">{remain}</span>
+    </div>
+  );
+}
+
 function TotpListIcon({ cipher }: { cipher: Cipher }) {
   return <WebsiteIcon cipher={cipher} fallback={<Globe size={18} />} />;
 }
 
 interface TotpRowProps {
   cipher: Cipher;
-  live: TotpCodeResult | null;
+  code: string | null;
+  period: number;
   onCopy: (value: string) => void;
 }
 
-function TotpRow(props: TotpRowProps) {
+const TotpRow = memo(function TotpRow(props: TotpRowProps) {
   const name = props.cipher.decName || props.cipher.name || t('txt_no_name');
   const username = props.cipher.login?.decUsername || '';
-  const period = Math.max(1, props.live?.period || 30);
-  const progress = props.live ? Math.max(0, Math.min(period, props.live.remain)) / period : 0;
 
   return (
     <div className="totp-code-row">
@@ -46,46 +108,31 @@ function TotpRow(props: TotpRowProps) {
         </div>
       </div>
       <div className="totp-code-main">
-        <strong>{props.live ? formatTotp(props.live.code) : t('txt_text_3')}</strong>
-        <div
-          className="totp-timer"
-          title={t('txt_refresh_in_seconds_s', { seconds: props.live ? props.live.remain : 0 })}
-          aria-label={t('txt_refresh_in_seconds_s', { seconds: props.live ? props.live.remain : 0 })}
-        >
-          <svg viewBox="0 0 36 36" className="totp-ring" role="presentation" aria-hidden="true">
-            <circle className="totp-ring-track" cx="18" cy="18" r={TOTP_RING_RADIUS} />
-            <circle
-              className="totp-ring-progress"
-              cx="18"
-              cy="18"
-              r={TOTP_RING_RADIUS}
-              style={{
-                strokeDasharray: `${TOTP_RING_CIRCUMFERENCE} ${TOTP_RING_CIRCUMFERENCE}`,
-                strokeDashoffset: String(
-                  TOTP_RING_CIRCUMFERENCE -
-                    TOTP_RING_CIRCUMFERENCE * progress
-                ),
-              }}
-            />
-          </svg>
-          <span className="totp-timer-value">{props.live ? props.live.remain : 0}</span>
-        </div>
-        <button type="button" className="btn btn-secondary small totp-copy-btn" onClick={() => props.onCopy(props.live?.code || '')} aria-label={t('txt_copy')}>
+        <strong>{props.code ? formatTotp(props.code) : t('txt_text_3')}</strong>
+        <TotpCountdown period={props.period} />
+        <button type="button" className="btn btn-secondary small totp-copy-btn" onClick={() => props.onCopy(props.code || '')} aria-label={t('txt_copy')}>
           <Clipboard size={14} className="btn-icon" />
         </button>
       </div>
     </div>
   );
-}
+});
 
 export default function TotpCodesPage(props: TotpCodesPageProps) {
-  const [totpCodes, setTotpCodes] = useState<Record<string, TotpCodeResult | null>>({});
+  const [totpCodes, setTotpCodes] = useState<Record<string, LiveTotpCode | null>>({});
   const [columnCount, setColumnCount] = useState(1);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // Per-item TOTP window (code + period + window counter); lets the 1Hz loop skip
+  // all crypto work while the current 30s (or custom) window is still valid.
+  const totpWindowRef = useRef<Record<string, { code: string; period: number; counter: number }>>({});
 
   async function copyToClipboard(value: string): Promise<void> {
     await copyTextWithFeedback(value, { successMessage: t('txt_code_copied') });
   }
+
+  const onCopy = useCallback((value: string) => {
+    void copyToClipboard(value);
+  }, []);
 
   const nameCollator = useMemo(
     () => new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }),
@@ -115,10 +162,23 @@ export default function TotpCodesPage(props: TotpCodesPageProps) {
 
     const refreshCodes = async () => {
       const runId = ++activeRun;
-      const nextCodes: Record<string, TotpCodeResult | null> = {};
-      for (let start = 0; start < totpItems.length; start += TOTP_REFRESH_BATCH_SIZE) {
+      const epoch = Math.floor(Date.now() / 1000);
+      const windows = totpWindowRef.current;
+      const nextCodes: Record<string, LiveTotpCode | null> = {};
+      const pending: Cipher[] = [];
+
+      for (const cipher of totpItems) {
+        const cached = windows[cipher.id];
+        if (cached && Math.floor(epoch / cached.period) === cached.counter) {
+          nextCodes[cipher.id] = { code: cached.code, period: cached.period };
+          continue;
+        }
+        pending.push(cipher);
+      }
+
+      for (let start = 0; start < pending.length; start += TOTP_REFRESH_BATCH_SIZE) {
         if (stopped || runId !== activeRun) return;
-        const batch = totpItems.slice(start, start + TOTP_REFRESH_BATCH_SIZE);
+        const batch = pending.slice(start, start + TOTP_REFRESH_BATCH_SIZE);
         const entries = await Promise.all(
           batch.map(async (cipher) => {
             try {
@@ -130,14 +190,27 @@ export default function TotpCodesPage(props: TotpCodesPageProps) {
           })
         );
         for (const [id, code] of entries) nextCodes[id] = code;
-        if (start + TOTP_REFRESH_BATCH_SIZE < totpItems.length) {
+        if (start + TOTP_REFRESH_BATCH_SIZE < pending.length) {
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
         }
       }
       if (stopped || runId !== activeRun) return;
+
+      for (const id of Object.keys(windows)) {
+        if (!(id in nextCodes)) delete windows[id];
+      }
+      for (const [id, live] of Object.entries(nextCodes)) {
+        if (!live) continue;
+        windows[id] = {
+          code: live.code,
+          period: live.period,
+          counter: Math.floor(epoch / live.period),
+        };
+      }
+
       setTotpCodes((prev) => {
         let changed = false;
-        const next: Record<string, TotpCodeResult | null> = { ...prev };
+        const next: Record<string, LiveTotpCode | null> = { ...prev };
         for (const id of Object.keys(next)) {
           if (id in nextCodes) continue;
           delete next[id];
@@ -145,11 +218,7 @@ export default function TotpCodesPage(props: TotpCodesPageProps) {
         }
         for (const [id, live] of Object.entries(nextCodes)) {
           const prevLive = next[id];
-          if (
-            prevLive?.code === live?.code &&
-            prevLive?.remain === live?.remain &&
-            prevLive?.period === live?.period
-          ) continue;
+          if (prevLive?.code === live?.code && prevLive?.period === live?.period) continue;
           next[id] = live;
           changed = true;
         }
@@ -157,12 +226,8 @@ export default function TotpCodesPage(props: TotpCodesPageProps) {
       });
     };
 
-    const tick = () => {
-      void refreshCodes();
-    };
-
-    tick();
-    timer = window.setInterval(tick, 1000);
+    void refreshCodes();
+    timer = window.setInterval(() => void refreshCodes(), 1000);
     return () => {
       stopped = true;
       window.clearInterval(timer);
@@ -207,8 +272,9 @@ export default function TotpCodesPage(props: TotpCodesPageProps) {
             <TotpRow
               key={cipher.id}
               cipher={cipher}
-              live={totpCodes[cipher.id] || null}
-              onCopy={(value) => void copyToClipboard(value)}
+              code={totpCodes[cipher.id]?.code || null}
+              period={totpCodes[cipher.id]?.period || 30}
+              onCopy={onCopy}
             />
           ))}
         </div>

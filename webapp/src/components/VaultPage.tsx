@@ -31,7 +31,6 @@ import {
   type SidebarFilter,
   type VaultSortMode,
 } from '@/components/vault/vault-page-helpers';
-import { calcTotpNow, type TotpCodeResult } from '@/lib/crypto';
 import { computeSshFingerprint, generateDefaultSshKeyMaterial } from '@/lib/ssh';
 import { ChevronLeft } from 'lucide-preact';
 import type { Cipher, CustomFieldType, Folder, VaultDraft, VaultDraftField } from '@/lib/types';
@@ -110,7 +109,6 @@ export default function VaultPage(props: VaultPageProps) {
   const [renameFolderName, setRenameFolderName] = useState('');
   const [pendingDeleteFolder, setPendingDeleteFolder] = useState<Folder | null>(null);
   const [deleteAllFoldersOpen, setDeleteAllFoldersOpen] = useState(false);
-  const [totpLive, setTotpLive] = useState<TotpCodeResult | null>(null);
   const [hiddenFieldVisibleMap, setHiddenFieldVisibleMap] = useState<Record<number, boolean>>({});
   const [attachmentQueue, setAttachmentQueue] = useState<File[]>([]);
   const [removedAttachmentIds, setRemovedAttachmentIds] = useState<Record<string, boolean>>({});
@@ -593,30 +591,6 @@ export default function VaultPage(props: VaultPageProps) {
     [selectedAttachments]
   );
   const removedAttachmentCount = useMemo(() => Object.values(removedAttachmentIds).filter(Boolean).length, [removedAttachmentIds]);
-
-  useEffect(() => {
-    const raw = selectedCipher?.login?.decTotp || '';
-    if (!raw) {
-      setTotpLive(null);
-      return;
-    }
-    let stopped = false;
-    let timer = 0;
-    const tick = async () => {
-      try {
-        const now = await calcTotpNow(raw);
-        if (!stopped) setTotpLive(now);
-      } catch {
-        if (!stopped) setTotpLive(null);
-      }
-    };
-    void tick();
-    timer = window.setInterval(() => void tick(), 1000);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [selectedCipher?.id, selectedCipher?.login?.decTotp]);
 
   const selectedCount = useMemo(
     () => Object.values(selectedMap).reduce((sum, v) => sum + (v ? 1 : 0), 0),
@@ -1334,7 +1308,6 @@ const folderName = useCallback((id: string | null | undefined): string => {
                 selectedCipher={selectedCipher}
                 repromptApprovedCipherId={repromptApprovedCipherId}
                 showPassword={showPassword}
-                totpLive={totpLive}
                 passkeyCreatedAt={firstPasskeyCreationTime(selectedCipher)}
                 hiddenFieldVisibleMap={hiddenFieldVisibleMap}
                 folderName={folderName}
