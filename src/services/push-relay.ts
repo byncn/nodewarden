@@ -9,6 +9,9 @@ const INSTALLATIONS_URI = 'https://api.bitwarden.com/installations';
 const PUSH_INSTALLATION_ID_KEY = 'push.installation.id';
 const PUSH_INSTALLATION_KEY_KEY = 'push.installation.key';
 const PUSH_REQUEST_TIMEOUT_MS = 5000;
+// When the installation API is unreachable, back off instead of retrying (with its 5s
+// timeout and two config reads) on every notification.
+const PUSH_CREDENTIALS_RETRY_BACKOFF_MS = 5 * 60 * 1000;
 
 interface CachedPushAccessToken {
   token: string;
@@ -16,6 +19,10 @@ interface CachedPushAccessToken {
 }
 
 let cachedPushAccessToken: CachedPushAccessToken | null = null;
+// Installation credentials are immutable once written to config, so an isolate may cache
+// them for its whole lifetime.
+let cachedPushCredentials: { id: string; key: string } | null = null;
+let pushCredentialsUnavailableUntil = 0;
 
 async function fetchPushEndpoint(url: string, init: RequestInit, errorMessage: string): Promise<Response | null> {
   const controller = new AbortController();
@@ -53,8 +60,15 @@ async function getPushInstallationCredentials(db: D1Database): Promise<{ id: str
 }
 
 export async function ensurePushInstallationCredentials(db: D1Database): Promise<{ id: string; key: string } | null> {
+  if (cachedPushCredentials) return cachedPushCredentials;
+  const now = Date.now();
+  if (now < pushCredentialsUnavailableUntil) return null;
+
   const existing = await getPushInstallationCredentials(db);
-  if (existing) return existing;
+  if (existing) {
+    cachedPushCredentials = existing;
+    return existing;
+  }
 
   const response = await fetchPushEndpoint(
     INSTALLATIONS_URI,
@@ -70,10 +84,14 @@ export async function ensurePushInstallationCredentials(db: D1Database): Promise
     },
     'Failed to request Bitwarden push installation:'
   );
-  if (!response) return null;
+  if (!response) {
+    pushCredentialsUnavailableUntil = now + PUSH_CREDENTIALS_RETRY_BACKOFF_MS;
+    return null;
+  }
 
   if (!response.ok) {
     console.error('Failed to request Bitwarden push installation:', response.status, await response.text().catch(() => ''));
+    pushCredentialsUnavailableUntil = now + PUSH_CREDENTIALS_RETRY_BACKOFF_MS;
     return null;
   }
 
@@ -82,6 +100,7 @@ export async function ensurePushInstallationCredentials(db: D1Database): Promise
   const key = String(body?.key || body?.Key || '').trim();
   if (!id || !key) {
     console.error('Bitwarden push installation response did not include id/key');
+    pushCredentialsUnavailableUntil = now + PUSH_CREDENTIALS_RETRY_BACKOFF_MS;
     return null;
   }
 
@@ -89,17 +108,19 @@ export async function ensurePushInstallationCredentials(db: D1Database): Promise
     saveConfigValue(db, PUSH_INSTALLATION_ID_KEY, id),
     saveConfigValue(db, PUSH_INSTALLATION_KEY_KEY, key),
   ]);
+  cachedPushCredentials = { id, key };
   return { id, key };
 }
 
 async function getPushAccessToken(env: Env): Promise<string | null> {
-  const credentials = await ensurePushInstallationCredentials(env.DB);
-  if (!credentials) return null;
-
+  // Token cache first: a warm isolate serves notifications without touching D1 at all.
   const now = Date.now();
   if (cachedPushAccessToken && cachedPushAccessToken.expiresAt > now + 30_000) {
     return cachedPushAccessToken.token;
   }
+
+  const credentials = await ensurePushInstallationCredentials(env.DB);
+  if (!credentials) return null;
 
   const params = new URLSearchParams({
     grant_type: 'client_credentials',
@@ -230,6 +251,10 @@ export async function notifyMobilePush(
     payload: Record<string, unknown> | null | undefined;
   }
 ): Promise<void> {
+  // Relay known-down in this isolate (recent installation failure): skip even the
+  // devices lookup until the backoff expires.
+  if (Date.now() < pushCredentialsUnavailableUntil && !cachedPushAccessToken) return;
+
   const hasPushDevice = await env.DB
     .prepare('SELECT 1 FROM devices WHERE user_id = ? AND push_token IS NOT NULL AND push_token <> ? LIMIT 1')
     .bind(input.userId, '')
