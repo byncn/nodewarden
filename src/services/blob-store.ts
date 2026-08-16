@@ -112,6 +112,23 @@ export async function getBlobObject(env: Env, key: string): Promise<BlobObject |
   return null;
 }
 
+// Existence check without fetching the object body. Keys are `<guid>/<guid>` (or
+// `sends/<guid>/<guid>`), so a KV prefix listing can be matched exactly without
+// false positives.
+export async function blobObjectExists(env: Env, key: string): Promise<boolean> {
+  if (hasR2Storage(env)) {
+    const object = await env.ATTACHMENTS.head(key);
+    return !!object;
+  }
+
+  if (hasKvStorage(env)) {
+    const listed = await env.ATTACHMENTS_KV.list({ prefix: key, limit: 10 });
+    return listed.keys.some((entry) => entry.name === key);
+  }
+
+  return false;
+}
+
 export async function deleteBlobObject(env: Env, key: string): Promise<void> {
   if (hasR2Storage(env)) {
     await env.ATTACHMENTS.delete(key);
