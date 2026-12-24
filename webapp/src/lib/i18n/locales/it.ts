@@ -848,7 +848,7 @@ const it: Record<string, string> = {
   "txt_select_another_verification_method": "Seleziona un altro metodo di verifica",
   "txt_select_two_step_login_method": "Seleziona metodo di accesso in due passaggi",
   "txt_two_step_passkeys": "Accesso in due passaggi con Passkey",
-  "txt_two_step_passkeys_help": "Gestisci le passkey utilizzate solo per l'accesso in due passaggi.",
+  "txt_two_step_passkeys_help": "Per accedere direttamente, aggiungi una passkey dell’account. Usa una passkey per la verifica in due passaggi dopo aver inserito la password principale.",
   "txt_two_step_passkey_name_placeholder": "Chiave di Sicurezza",
   "txt_add_two_step_passkey": "Aggiungi Passkey",
   "txt_two_step_passkey_added": "Accesso in due passaggi con passkey aggiornato",
@@ -1087,6 +1087,7 @@ const it: Record<string, string> = {
   "txt_remove_device_failed": "Impossibile rimuovere il dispositivo",
   "txt_remove_all_devices_failed": "Impossibile rimuovere tutti i dispositivi",
   "txt_update_item_failed": "Aggiornamento elemento fallito",
+  "txt_item_changed_elsewhere": "Questo elemento è stato modificato in un altro client. Le tue modifiche sono ancora nel modulo. Copia quelle necessarie, riapri questo elemento e salva.",
   "txt_update_send_failed": "Aggiornamento invio fallito",
   "txt_update_user_status_failed": "Aggiornamento stato utente fallito",
   "txt_use_recovery_code": "Usa Codice di Recupero",
@@ -1453,7 +1454,9 @@ const it: Record<string, string> = {
   "txt_auth_request_approved": "Accesso dispositivo approvato",
   "txt_auth_request_denied": "Accesso dispositivo negato",
   "txt_auth_request_missing_public_key": "Manca una chiave pubblica nella richiesta di accesso del dispositivo",
-  "txt_ip_address": "Indirizzo IP"
+  "txt_ip_address": "Indirizzo IP",
+  "txt_create_subfolder": "Crea sottocartella",
+  "txt_nested_folder_help": "Usa / per annidare le cartelle, ad esempio Lavoro/Posta. Crea prima la cartella principale. Rinominare una cartella non rinomina le sue sottocartelle.",
 };
 
 Object.assign(it, {
