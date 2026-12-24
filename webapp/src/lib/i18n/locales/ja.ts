@@ -1541,7 +1541,15 @@ const ja: Record<string, string> = {
   "txt_open_vault": "保管庫を開く",
   "txt_check_password_breach": "漏洩をチェック",
   "txt_password_not_found_in_breaches": "漏洩データベースには見つかりませんでした",
-  "txt_password_security_check_failed": "漏洩チェックを完了できませんでした。"
+  "txt_password_security_check_failed": "漏洩チェックを完了できませんでした。",
+  "txt_passkey_available": "パスキー対応サイトあり",
+  "txt_passkey_cdn_unavailable": "パスキーカタログに接続できません。パスキー対応を確認できませんでした。",
+  "txt_passkey_supported": "パスキー対応",
+  "txt_passkey_supported_short": "パスキー",
+  "txt_two_factor_cdn_unavailable": "2FAカタログに接続できません。2FA対応を確認できませんでした。",
+  "txt_two_factor_missing": "2FAなし",
+  "txt_two_factor_missing_short": "2FAなし",
+  "txt_two_factor_supported": "2FA対応"
 };
 
 export default ja;

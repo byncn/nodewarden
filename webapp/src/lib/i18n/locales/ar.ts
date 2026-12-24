@@ -1541,7 +1541,15 @@ const ar: Record<string, string> = {
   "txt_open_vault": "فتح الخزنة",
   "txt_check_password_breach": "فحص الاختراق",
   "txt_password_not_found_in_breaches": "غير موجود في قاعدة بيانات الاختراق",
-  "txt_password_security_check_failed": "تعذّر إكمال فحص الاختراق."
+  "txt_password_security_check_failed": "تعذّر إكمال فحص الاختراق.",
+  "txt_passkey_available": "يتوفر مفتاح مرور",
+  "txt_passkey_cdn_unavailable": "تعذّر الوصول إلى دليل مفاتيح المرور. تعذّر التحقق من دعم مفاتيح المرور.",
+  "txt_passkey_supported": "يدعم مفاتيح المرور",
+  "txt_passkey_supported_short": "مفتاح مرور",
+  "txt_two_factor_cdn_unavailable": "تعذّر الوصول إلى دليل المصادقة الثنائية. تعذّر التحقق من دعم المصادقة الثنائية.",
+  "txt_two_factor_missing": "لا يوجد 2FA",
+  "txt_two_factor_missing_short": "لا يوجد 2FA",
+  "txt_two_factor_supported": "يدعم 2FA"
 };
 
 export default ar;

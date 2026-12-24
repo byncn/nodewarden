@@ -60,7 +60,7 @@ async function fixture(ctx: TestContext) {
   const notifications: any[] = [];
   const env: any = {
     DB: db,
-    ATTACHMENTS: { delete: async (key: string) => { deletedBlobs.push(key); } },
+    ATTACHMENTS: { head: async (_key: string) => null, delete: async (key: string) => { deletedBlobs.push(key); } },
     NOTIFICATIONS_HUB: {
       idFromName: (name: string) => name,
       get: () => ({ fetch: async (_url: string, init: RequestInit) => { notifications.push(JSON.parse(init.body as string)); return new Response(null, { status: 204 }); } }),
